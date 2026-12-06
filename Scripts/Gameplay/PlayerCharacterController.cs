@@ -25,6 +25,19 @@ namespace Unity.FPS.Gameplay
         [Header("Movement")] [Tooltip("Max movement speed when grounded (when not sprinting)")]
         public float MaxSpeedOnGround = 10f;
 
+        [Header("Stamina")]
+        // added new stamina system
+        public float MaxStamina = 100f;
+        public float StaminaDrainRate = 25f;
+        public float StaminaRegenRate = 15f;
+        public float StaminaRegenDelay = 1.5f;
+        public UnityEngine.UI.Image StaminaBarFill;
+        public float ExhaustionRecoveryThreshold = 20f;
+        public float CurrentStamina { get; private set; }
+        float m_LastSprintTime;
+        bool m_IsExhausted;
+
+
         [Tooltip(
             "Sharpness for the movement when grounded, a low value will make the player accelerate and decelerate slowly, a high value will do the opposite")]
         public float MovementSharpnessOnGround = 15;
@@ -142,6 +155,9 @@ namespace Unity.FPS.Gameplay
 
         void Start()
         {
+            // Sets stamina to max on launch
+            CurrentStamina = MaxStamina;
+
             // fetch components on the same gameObject
             m_Controller = GetComponent<CharacterController>();
             DebugUtility.HandleErrorIfNullGetComponent<CharacterController, PlayerCharacterController>(m_Controller,
@@ -164,6 +180,8 @@ namespace Unity.FPS.Gameplay
             m_Controller.enableOverlapRecovery = true;
 
             m_Health.OnDie += OnDie;
+
+
 
             // force the crouch state to false when starting
             SetCrouchingState(false, true);
@@ -287,7 +305,47 @@ namespace Unity.FPS.Gameplay
             }
 
             // character movement handling
-            bool isSprinting = m_InputHandler.GetSprintInputHeld();
+            // Check if player is holding sprint, moving on the ground, and not exhausted
+            bool wantsToSprint = m_InputHandler.GetSprintInputHeld() && IsGrounded && m_InputHandler.GetMoveInput().sqrMagnitude > 0f;
+            bool isSprinting = wantsToSprint && CurrentStamina > 0f && !m_IsExhausted;
+
+            if (isSprinting)
+            {
+                // Drain stamina while sprinting
+                CurrentStamina -= StaminaDrainRate * Time.deltaTime;
+                m_LastSprintTime = Time.time;
+
+                if (CurrentStamina <= 0f)
+                {
+                    CurrentStamina = 0f;
+                    m_IsExhausted = true; // Prevents stuttering at 0 stamina
+                }
+            }
+            else
+            {
+                // Regenerate stamina after the cooldown delay
+                if (Time.time >= m_LastSprintTime + StaminaRegenDelay && CurrentStamina < MaxStamina)
+                {
+                    CurrentStamina += StaminaRegenRate * Time.deltaTime;
+
+                    // Unlock sprinting as soon as stamina passes the threshold
+                    if (m_IsExhausted && CurrentStamina >= ExhaustionRecoveryThreshold)
+                    {
+                        m_IsExhausted = false;
+                    }
+
+                    if (CurrentStamina >= MaxStamina)
+                    {
+                        CurrentStamina = MaxStamina;
+                    }
+                }
+            }
+            // UI bar update
+            if (StaminaBarFill != null)
+            {
+                StaminaBarFill.fillAmount = CurrentStamina / MaxStamina;
+            }
+
             {
                 if (isSprinting)
                 {
